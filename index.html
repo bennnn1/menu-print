@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Printable Dining Menu</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #dfe3e8;
+      color: #111;
+    }
+
+    /* ---------- CONTROLS (never printed) ---------- */
+    .controls {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #2c3e50;
+      color: #fff;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      box-shadow: 0 3px 8px rgba(0,0,0,.25);
+    }
+    .controls button, .controls select {
+      font-family: inherit;
+      font-size: 18px;
+      font-weight: 700;
+      border-radius: 8px;
+      border: 2px solid #fff;
+      padding: 10px 18px;
+      cursor: pointer;
+    }
+    .controls button { background: #34495e; color: #fff; }
+    .controls button:hover { background: #4a6278; }
+    .controls select { background: #fff; color: #2c3e50; min-width: 300px; }
+    .controls .print-btn { background: #27ae60; border-color: #27ae60; font-size: 20px; padding: 10px 28px; }
+    .controls .print-btn:hover { background: #2ecc71; }
+    .hint { width: 100%; text-align: center; font-size: 14px; opacity: .85; }
+
+    #status {
+      display: none;
+      max-width: 10.5in;
+      margin: 16px auto 0;
+      padding: 10px 14px;
+      background: #fff3cd;
+      border: 2px solid #b71c1c;
+      border-radius: 6px;
+      color: #7a0000;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    /* ---------- THE PAGE (what you see is what prints) ---------- */
+    .sheet {
+      width: 10.2in;
+      height: 7.7in;
+      margin: 20px auto 40px;
+      padding: 0.15in;
+      background: #fff;
+      box-shadow: 0 4px 14px rgba(0,0,0,.25);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      border-bottom: 3px solid #2c3e50;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+    }
+    .sheet-header .title { font-size: 20pt; font-weight: 800; color: #2c3e50; }
+    .sheet-header .week  { font-size: 15pt; font-weight: 800; color: #b71c1c; text-align: center; }
+    .sheet-header .dates { font-size: 13pt; font-weight: 700; color: #2c3e50; text-align: right; }
+
+    #content { flex: 1; overflow: hidden; }
+
+    .menu-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 10pt;      /* the script shrinks this until the week fits on one page */
+    }
+    .menu-table th, .menu-table td {
+      border: 1.5px solid #555;
+      padding: 0.25em 0.3em;
+    }
+    .day-header {
+      text-align: center;
+      font-weight: 800;
+      font-size: 1.15em;
+      color: #2c3e50;
+      background: #eef1f4;
+    }
+    .day-header .date { display: block; font-weight: 600; font-size: 0.8em; color: #555; }
+    .meal-header {
+      width: 2em;
+      text-align: center;
+      vertical-align: middle;
+      font-weight: 800;
+      font-size: 0.85em;
+      letter-spacing: 0.08em;
+      color: #2c3e50;
+      background: #eef1f4;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      white-space: nowrap;
+    }
+    .corner { border: none !important; background: none !important; }
+
+    .meal-cell {
+      text-align: center;
+      vertical-align: top;
+      line-height: 1.2;
+    }
+    .item { padding: 0.04em 0; }
+    .section-label {
+      font-weight: 700;
+      text-decoration: underline;
+      margin-top: 0.45em;
+    }
+    .meal-cell .section-label:first-child { margin-top: 0; }
+    .section-gap { height: 0.6em; }
+    .heart { color: #e74c3c; font-weight: bold; }
+    .holiday-pic { display: block; max-width: 100%; max-height: 6em; margin: 0 auto 0.3em; }
+
+    .notes-cell {
+      font-size: 0.8em;
+      line-height: 1.2;
+      text-align: center;
+      vertical-align: middle;
+      background: #f6f7f8;
+    }
+
+    /* ---------- PRINTING ---------- */
+    @page { size: letter landscape; margin: 0.4in; }
+    @media print {
+      body { background: #fff; }
+      .controls, #status { display: none !important; }
+      .sheet { margin: 0; box-shadow: none; padding: 0; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="controls">
+  <button id="prev-btn" type="button">&#9664; Previous Week</button>
+  <select id="week-select" aria-label="Choose a week"></select>
+  <button id="next-btn" type="button">Next Week &#9654;</button>
+  <button id="today-btn" type="button">This Week</button>
+  <button id="print-btn" class="print-btn" type="button">&#128424; Print This Week</button>
+  <div class="hint">Pick a week with the arrows or the list, then press the green Print button.</div>
+</div>
+
+<div id="status"></div>
+
+<div class="sheet" id="sheet">
+  <div class="sheet-header">
+    <div class="title" id="title-text"></div>
+    <div class="week" id="week-text">Loading...</div>
+    <div class="dates" id="dates-text"></div>
+  </div>
+  <div id="content">
+    <table class="menu-table" id="menu-table">
+      <thead id="menu-head"></thead>
+      <tbody id="menu-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------------- SETTINGS ----------------
+  // Same menu.csv the monitors use, so there is only one file to update
+  var CSV_URL      = 'https://bennnn1.github.io/menu/menu.csv';
+  var PICTURE_BASE = 'https://bennnn1.github.io/menu/';   // where the holiday gifs live
+  var TITLE        = 'Fall / Winter Menu';
+  var CYCLE_ANCHOR = '2026-10-18';  // a Sunday that starts a Week 1 (same as the monitor page)
+  var CYCLE_LENGTH = 4;
+  var WEEKS_BACK   = 4;             // how many past weeks to list
+  var WEEKS_AHEAD  = 12;            // how many upcoming weeks to list
+  var SHOW_HOLIDAY_PICTURES = true; // small picture above that day's breakfast
+  var DESSERT_HEADING = '';         // '' = no heading, just a gap
+  var MAX_FONT_PT = 11;             // largest menu text; shrinks if a week doesn't fit
+  var MIN_FONT_PT = 6;
+  var PROTECTED_COMMA_ITEMS = [
+    'Grilled Ham, Pineapple, Swiss Sandwich',
+    'Turkey, Provolone, Bacon Sandwich',
+    'Chicken, Bacon, Ranch Pizza'
+  ];
+
+  var DAYS = [
+    ['Sun', 'Sunday'], ['Mon', 'Monday'], ['Tue', 'Tuesday'], ['Wed', 'Wednesday'],
+    ['Thu', 'Thursday'], ['Fri', 'Friday'], ['Sat', 'Saturday']
+  ];
+  var MEALS = ['Breakfast', 'Lunch', 'Dinner'];
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  var menu = null;        // weeks[1..4][day][meal] = row
+  var offset = 0;         // 0 = this week, 1 = next week, -1 = last week...
+
+  function byId(id) { return document.getElementById(id); }
+  function setStatus(msg) {
+    var el = byId('status');
+    el.textContent = msg || '';
+    el.style.display = msg ? 'block' : 'none';
+  }
+
+  // ---------------- DATES & CYCLE WEEK ----------------
+  function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function fmt(d) { return MONTHS[d.getMonth()] + ' ' + d.getDate(); }
+
+  function sundayFor(off) {
+    var today = startOfDay(new Date());
+    return addDays(today, -today.getDay() + off * 7);
+  }
+
+  function cycleWeekFor(sunday) {
+    var p = CYCLE_ANCHOR.split('-');
+    var anchor = new Date(+p[0], +p[1] - 1, +p[2]);
+    var weeks = Math.floor(Math.round((sunday - anchor) / 86400000) / 7);
+    return ((weeks % CYCLE_LENGTH) + CYCLE_LENGTH) % CYCLE_LENGTH + 1;
+  }
+
+  function labelFor(off) {
+    var sun = sundayFor(off);
+    var text = fmt(sun) + ' – ' + fmt(addDays(sun, 6)) + '  (Week ' + cycleWeekFor(sun) + ')';
+    if (off === 0) text += '  • This Week';
+    if (off === 1) text += '  • Next Week';
+    return text;
+  }
+
+  // ---------------- CSV ----------------
+  function parseCSV(text) {
+    text = text.replace(/^﻿/, '');
+    var rows = [], row = [], field = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+      if (q) {
+        if (c === '"') { if (text.charAt(i + 1) === '"') { field += '"'; i++; } else q = false; }
+        else field += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text.charAt(i + 1) === '\n') i++;
+        row.push(field); field = '';
+        if (row.join('').trim()) rows.push(row);
+        row = [];
+      } else field += c;
+    }
+    row.push(field);
+    if (row.join('').trim()) rows.push(row);
+    return rows;
+  }
+
+  function norm(s) {
+    s = String(s || '').toLowerCase();
+    try { s = s.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) {}
+    return s.replace(/[^a-z0-9]/g, '');
+  }
+
+  function buildMenu(rows) {
+    var hdr = rows[0].map(norm);
+    var iW = hdr.indexOf('week'), iD = hdr.indexOf('day'), iM = hdr.indexOf('meal');
+    if (iW < 0 || iD < 0 || iM < 0) throw new Error('menu.csv: could not find the Week / Day / Meal columns');
+    var weeks = {};
+    for (var i = 1; i < rows.length; i++) {
+      var r = rows[i];
+      var w = parseInt(r[iW], 10);
+      var three = String(r[iD] || '').trim().slice(0, 3).toLowerCase();
+      var day = null, meal = null, j;
+      for (j = 0; j < DAYS.length; j++) if (DAYS[j][0].toLowerCase() === three) day = DAYS[j][0];
+      for (j = 0; j < MEALS.length; j++) if (MEALS[j].toLowerCase() === String(r[iM] || '').trim().toLowerCase()) meal = MEALS[j];
+      if (isNaN(w) || !day || !meal) continue;
+      var obj = {};
+      for (j = 0; j < hdr.length; j++) if (hdr[j]) obj[hdr[j]] = r[j] || '';
+      weeks[w] = weeks[w] || {};
+      weeks[w][day] = weeks[w][day] || {};
+      weeks[w][day][meal] = obj;
+    }
+    return weeks;
+  }
+
+  function splitItems(text) {
+    text = String(text || '');
+    var parts;
+    if (/\r?\n/.test(text)) parts = text.split(/\r?\n/);
+    else {
+      PROTECTED_COMMA_ITEMS.forEach(function (p) { text = text.split(p).join(p.replace(/,/g, '\u0001')); });
+      parts = text.split(/\s*,\s+/).map(function (x) { return x.replace(/\u0001/g, ','); });
+    }
+    return parts.map(function (x) { return x.trim(); }).filter(function (x) { return x && x !== '0'; });
+  }
+
+  function sectionsFor(row, meal) {
+    if (!row) return [];
+    var item = splitItems(row.item);
+    if (meal === 'Breakfast') return [['', item]];
+    return [
+      ['', item],
+      ['Appetizer', splitItems(row.appetizer)],
+      ['Entrée', splitItems(row.entree)],
+      ['Sides', splitItems(row.sides)],
+      [DESSERT_HEADING, splitItems(row.dessert)]
+    ];
+  }
+
+  function holidayPicture(day) {
+    for (var i = 0; i < MEALS.length; i++) {
+      var r = day[MEALS[i]];
+      var g = r ? String(r.holidaygif || '').trim() : '';
+      if (/\.(gif|png|jpe?g|webp|svg)$/i.test(g)) return /^https?:/i.test(g) ? g : PICTURE_BASE + g;
+    }
+    return '';
+  }
+
+  // ---------------- DRAWING ----------------
+  var HEART_RE = /\s*(?:[❤♥]️?|\(h\))/i;
+
+  function itemEl(line) {
+    var div = document.createElement('div');
+    div.className = 'item';
+    var parts = line.split(HEART_RE);
+    parts.forEach(function (p, i) {
+      var last = i === parts.length - 1;
+      div.appendChild(document.createTextNode(last ? p : p.replace(/\s+$/, '') + ' '));
+      if (!last) {
+        var h = document.createElement('span');
+        h.className = 'heart';
+        h.textContent = '♥';
+        div.appendChild(h);
+      }
+    });
+    return div;
+  }
+
+  function fillCell(cell, sections) {
+    sections.forEach(function (sec, i) {
+      if (!sec[1].length) return;
+      var el = document.createElement('div');
+      if (sec[0]) { el.className = 'section-label'; el.textContent = sec[0]; cell.appendChild(el); }
+      else if (i > 0 && cell.childNodes.length) { el.className = 'section-gap'; cell.appendChild(el); }
+      sec[1].forEach(function (line) { cell.appendChild(itemEl(line)); });
+    });
+  }
+
+  function render() {
+    var sun = sundayFor(offset);
+    var week = cycleWeekFor(sun);
+    byId('title-text').textContent = TITLE;
+    byId('week-text').textContent = 'Week ' + week;
+    byId('dates-text').textContent = fmt(sun) + ' – ' + fmt(addDays(sun, 6)) + ', ' + addDays(sun, 6).getFullYear();
+    document.title = 'Menu Week ' + week + ' - ' + fmt(sun);
+    byId('week-select').value = String(offset);
+
+    var head = '<tr><th class="corner"></th>';
+    DAYS.forEach(function (d, i) {
+      head += '<th class="day-header">' + d[1] + '<span class="date">' + fmt(addDays(sun, i)) + '</span></th>';
+    });
+    byId('menu-head').innerHTML = head + '</tr>';
+
+    var body = byId('menu-body');
+    body.innerHTML = '';
+    var data = (menu && menu[week]) || {};
+    if (menu && !menu[week]) setStatus('menu.csv has no Week ' + week);
+
+    MEALS.forEach(function (meal) {
+      var tr = document.createElement('tr');
+      var th = document.createElement('td');
+      th.className = 'meal-header';
+      th.textContent = meal.toUpperCase();
+      tr.appendChild(th);
+      DAYS.forEach(function (d) {
+        var td = document.createElement('td');
+        td.className = 'meal-cell';
+        var day = data[d[0]] || {};
+        if (meal === 'Breakfast' && SHOW_HOLIDAY_PICTURES) {
+          var pic = holidayPicture(day);
+          if (pic) {
+            var img = document.createElement('img');
+            img.className = 'holiday-pic';
+            img.alt = '';
+            img.onload = fit;
+            img.onerror = function () { img.parentNode && img.parentNode.removeChild(img); fit(); };
+            img.src = pic;
+            td.appendChild(img);
+          }
+        }
+        fillCell(td, sectionsFor(day[meal], meal));
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+
+    body.insertAdjacentHTML('beforeend',
+      '<tr><td class="corner"></td>' +
+      '<td colspan="3" class="notes-cell">Tossed Side Salad, Mashed Potato or Mashed Sweet Potato (Check Menu Jacket for Availability), Potato Chips, Pretzels, and Carrot Sticks are always available to accompany any lunch entr&eacute;e.</td>' +
+      '<td colspan="2" class="notes-cell"><span class="heart">&hearts;</span> Heart-healthy choices help to reduce the amount of sodium in your diet</td>' +
+      '<td colspan="2" class="notes-cell">We hope you enjoy all your meals with us. For any questions about the menu or your meals please see any member of dining services.</td></tr>');
+
+    fit();
+  }
+
+  // Shrink the text until the whole week fits on one landscape page
+  function fit() {
+    var box = byId('content'), table = byId('menu-table');
+    for (var pt = MAX_FONT_PT; pt >= MIN_FONT_PT; pt -= 0.25) {
+      table.style.fontSize = pt + 'pt';
+      if (table.offsetHeight <= box.clientHeight) break;
+    }
+  }
+
+  // ---------------- CONTROLS ----------------
+  function buildSelect() {
+    var sel = byId('week-select');
+    for (var o = -WEEKS_BACK; o <= WEEKS_AHEAD; o++) {
+      var opt = document.createElement('option');
+      opt.value = String(o);
+      opt.textContent = labelFor(o);
+      sel.appendChild(opt);
+    }
+    sel.onchange = function () { offset = parseInt(sel.value, 10); render(); };
+  }
+
+  function go(n) {
+    offset = Math.max(-WEEKS_BACK, Math.min(WEEKS_AHEAD, n));
+    render();
+  }
+
+  byId('prev-btn').onclick  = function () { go(offset - 1); };
+  byId('next-btn').onclick  = function () { go(offset + 1); };
+  byId('today-btn').onclick = function () { go(0); };
+  byId('print-btn').onclick = function () { fit(); window.print(); };
+  window.addEventListener('beforeprint', fit);
+
+  // ---------------- START ----------------
+  buildSelect();
+  render();
+
+  fetch(CSV_URL + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.text(); })
+    .then(function (text) {
+      try { localStorage.setItem('printMenuCsv', text); } catch (e) {}
+      return text;
+    })
+    .catch(function (err) {
+      var cached = null;
+      try { cached = localStorage.getItem('printMenuCsv'); } catch (e) {}
+      if (cached) { setStatus('Could not reach the menu just now. Showing the last copy that loaded.'); return cached; }
+      throw new Error('Could not load the menu (' + err.message + '). Check the internet connection and refresh.');
+    })
+    .then(function (text) {
+      menu = buildMenu(parseCSV(text));
+      render();
+    })
+    .catch(function (e) { setStatus(e.message); });
+})();
+</script>
+</body>
+</html>
